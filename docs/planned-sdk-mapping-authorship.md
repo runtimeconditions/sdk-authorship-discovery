@@ -256,7 +256,7 @@ For model-generated SDKs, an SDK project may emit this same compact mapping from
 
 A mapping release cannot be published until automation verifies:
 
-1. The mapping document satisfies the SDK mapping schema.
+1. The mapping document satisfies the SDK mapping schema ([`schemas/runtimeconditions.sdk-mapping.schema.yaml`](../schemas/runtimeconditions.sdk-mapping.schema.yaml)).
 2. The exact extension identifier resolves to an immutable extension definition.
 3. Every `writes[].target` exists in the extension or core Condition model.
 4. Every constant field value is permitted by the extension.
