@@ -1,0 +1,281 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://runtimeconditions.io/schemas/sdk-mapping/v1alpha1/runtimeconditions.sdk-mapping.schema.yaml
+title: Runtime Conditions SDK mapping schema
+type: object
+additionalProperties: false
+required:
+  - apiVersion
+  - kind
+  - metadata
+  - sdk
+  - extension
+  - rules
+properties:
+  apiVersion:
+    const: runtimeconditions.io/sdk-mapping/v1alpha1
+  kind:
+    const: RuntimeConditionsSDKMapping
+  metadata:
+    $ref: '#/$defs/metadata'
+  sdk:
+    $ref: '#/$defs/sdk'
+  extension:
+    $ref: '#/$defs/extension'
+  rules:
+    type: array
+    items:
+      $ref: '#/$defs/rule'
+
+$defs:
+  metadata:
+    type: object
+    additionalProperties: false
+    required:
+      - name
+      - version
+    properties:
+      name:
+        type: string
+        minLength: 1
+      version:
+        description: Version of the mapping rules, independent of the SDK and extension versions.
+        type: string
+        pattern: '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+
+  sdk:
+    type: object
+    additionalProperties: false
+    required:
+      - ecosystem
+      - package
+      - language
+    properties:
+      ecosystem:
+        type: string
+        minLength: 1
+      package:
+        type: string
+        minLength: 1
+      language:
+        type: string
+        minLength: 1
+
+  extension:
+    type: object
+    additionalProperties: false
+    required:
+      - id
+    properties:
+      id:
+        description: Identifier of exactly one immutable extension release.
+        type: string
+        pattern: '^https://'
+
+  rule:
+    type: object
+    additionalProperties: false
+    required:
+      - id
+      - match
+    properties:
+      id:
+        type: string
+        minLength: 1
+      match:
+        $ref: '#/$defs/match'
+      produces:
+        $ref: '#/$defs/produces'
+      condition:
+        $ref: '#/$defs/condition'
+    # A rule has exactly one output: a surface for later rules, or a Condition.
+    oneOf:
+      - required:
+          - produces
+      - required:
+          - condition
+    # A root rule only establishes the first surface.
+    if:
+      required:
+        - match
+      properties:
+        match:
+          required:
+            - method
+          properties:
+            method:
+              required:
+                - root
+              properties:
+                root:
+                  const: true
+    then:
+      required:
+        - produces
+
+  match:
+    type: object
+    additionalProperties: false
+    required:
+      - method
+    properties:
+      method:
+        $ref: '#/$defs/method'
+
+  method:
+    type: object
+    additionalProperties: false
+    required:
+      - receiver
+      - name
+      - argumentCount
+    properties:
+      receiver:
+        $ref: '#/$defs/typeRef'
+      name:
+        type: string
+        minLength: 1
+      receiverSurface:
+        description: Surface produced by an earlier rule that this call must be made on.
+        type: string
+        minLength: 1
+      root:
+        description: Marks the call that starts a chain, such as a client constructor.
+        type: boolean
+      argumentCount:
+        type: integer
+        minimum: 0
+      arguments:
+        type: array
+        items:
+          $ref: '#/$defs/argument'
+    # A root call has no earlier surface. Every other call names one.
+    if:
+      required:
+        - root
+      properties:
+        root:
+          const: true
+    then:
+      not:
+        required:
+          - receiverSurface
+    else:
+      required:
+        - receiverSurface
+
+  argument:
+    type: object
+    additionalProperties: false
+    required:
+      - position
+      - kind
+    properties:
+      position:
+        type: integer
+        minimum: 0
+      kind:
+        enum:
+          - nonEmptyString
+          - emptyComposite
+          - emptyOrFalseBoolFields
+      type:
+        $ref: '#/$defs/typeRef'
+      fields:
+        description: Exported field names of the argument type that the guard inspects.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: string
+          pattern: '^[A-Z][A-Za-z0-9_]*$'
+    allOf:
+      - if:
+          properties:
+            kind:
+              const: nonEmptyString
+        then:
+          allOf:
+            - not:
+                required:
+                  - type
+            - not:
+                required:
+                  - fields
+      - if:
+          properties:
+            kind:
+              const: emptyComposite
+        then:
+          required:
+            - type
+          not:
+            required:
+              - fields
+      - if:
+          properties:
+            kind:
+              const: emptyOrFalseBoolFields
+        then:
+          required:
+            - type
+            - fields
+
+  typeRef:
+    type: object
+    additionalProperties: false
+    required:
+      - package
+      - name
+    properties:
+      package:
+        type: string
+        minLength: 1
+      name:
+        type: string
+        minLength: 1
+      pointer:
+        type: boolean
+
+  produces:
+    type: object
+    additionalProperties: false
+    required:
+      - surface
+    properties:
+      surface:
+        type: string
+        minLength: 1
+
+  condition:
+    type: object
+    additionalProperties: false
+    required:
+      - writes
+    properties:
+      writes:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/write'
+
+  write:
+    type: object
+    additionalProperties: false
+    required:
+      - target
+      - value
+    properties:
+      target:
+        description: >-
+          Condition path defined by the selected extension. A trailing []
+          appends the value to an array. Whether the path exists in the
+          extension is validated separately.
+        type: string
+        pattern: '^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*(\[\])?$'
+      value:
+        description: A constant scalar, or a constant object for array targets.
+        type:
+          - string
+          - number
+          - boolean
+          - object
