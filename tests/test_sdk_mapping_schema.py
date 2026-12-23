@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 import os
-import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,7 +12,8 @@ from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = ROOT / "schemas" / "runtimeconditions.sdk-mapping.schema.yaml"
-MAPPING_KIND = re.compile(r"^kind:\s*RuntimeConditionsSDKMapping\s*$", re.MULTILINE)
+MAPPING_KIND = "RuntimeConditionsSDKMapping"
+YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 SKIPPED_DIRECTORIES = {"node_modules", "wheelhouse", "build", "dist", "__pycache__"}
 
 # Files that declare the mapping kind but are not the compact mapping the schema describes.
@@ -34,13 +35,16 @@ NOT_COVERED = {
 
 
 def load_yaml(path: Path):
-    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-    return yaml.load(path.read_text(encoding="utf-8"), Loader=loader)
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=YAML_LOADER)
 
 
-def mapping_files() -> list[Path]:
-    found = []
-    for directory, subdirectories, names in os.walk(ROOT):
+def mapping_documents(root: Path = ROOT) -> dict[str, dict]:
+    """Every YAML document under root whose parsed kind is the mapping kind, keyed by file path.
+
+    The kind is read from the parsed document, so quoting or a trailing comment does not hide a file.
+    """
+    found = {}
+    for directory, subdirectories, names in os.walk(root):
         subdirectories[:] = sorted(
             name for name in subdirectories if not name.startswith(".") and name not in SKIPPED_DIRECTORIES
         )
@@ -48,8 +52,17 @@ def mapping_files() -> list[Path]:
             if not name.endswith((".yaml", ".yml")):
                 continue
             path = Path(directory) / name
-            if MAPPING_KIND.search(path.read_text(encoding="utf-8", errors="replace")):
-                found.append(path)
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if MAPPING_KIND not in text:
+                continue
+            relative = path.relative_to(root).as_posix()
+            try:
+                documents = list(yaml.load_all(text, Loader=YAML_LOADER))
+            except yaml.YAMLError as error:
+                raise AssertionError(f"{relative} names the mapping kind but is not valid YAML: {error}") from error
+            mappings = [doc for doc in documents if isinstance(doc, dict) and doc.get("kind") == MAPPING_KIND]
+            for index, document in enumerate(mappings):
+                found[relative if len(mappings) == 1 else f"{relative}#{index}"] = document
     return found
 
 
@@ -275,7 +288,7 @@ class SDKMappingSchemaTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.schema = load_yaml(SCHEMA_PATH)
         cls.validator = Draft202012Validator(cls.schema)
-        cls.documents = {path.relative_to(ROOT).as_posix(): load_yaml(path) for path in mapping_files()}
+        cls.documents = mapping_documents()
         cls.covered = {name: doc for name, doc in cls.documents.items() if name not in NOT_COVERED}
 
     def test_schema_is_a_valid_draft_2020_12_schema(self) -> None:
@@ -285,6 +298,27 @@ class SDKMappingSchemaTest(unittest.TestCase):
         self.assertTrue(self.covered, "no compact SDK mapping files were found")
         missing = sorted(set(NOT_COVERED) - set(self.documents))
         self.assertEqual([], missing, "NOT_COVERED lists files that no longer declare the mapping kind")
+
+    def test_discovery_reads_the_parsed_kind(self) -> None:
+        files = {
+            "plain.yaml": "kind: RuntimeConditionsSDKMapping\n",
+            "double-quoted.yaml": 'kind: "RuntimeConditionsSDKMapping"\n',
+            "single-quoted.yml": "kind: 'RuntimeConditionsSDKMapping'\n",
+            "commented.yaml": "kind: RuntimeConditionsSDKMapping  # compact\n",
+            "nested/indented.yaml": "apiVersion: v1\nkind:   RuntimeConditionsSDKMapping\n",
+            "other-kind.yaml": "# not a RuntimeConditionsSDKMapping\nkind: RuntimeConditionsProfile\n",
+            "only-mentioned.yaml": "note: see RuntimeConditionsSDKMapping\n",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            for name, text in files.items():
+                path = Path(directory) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+            found = set(mapping_documents(Path(directory)))
+        self.assertEqual(
+            {"plain.yaml", "double-quoted.yaml", "single-quoted.yml", "commented.yaml", "nested/indented.yaml"},
+            found,
+        )
 
     def test_covered_mappings_satisfy_the_schema(self) -> None:
         for name, document in self.covered.items():
