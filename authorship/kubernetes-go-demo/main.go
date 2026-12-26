@@ -138,7 +138,7 @@ func validateMapping(m Mapping) error {
 				if a.Type == nil || a.Type.Name == "" || a.Type.Package == "" || len(a.Fields) != 0 {
 					return fmt.Errorf("missing argument type or unexpected fields")
 				}
-			case "emptyOrFalseBoolFields", "emptyOrOverriddenBoolFields":
+			case "emptyOrFalseBoolFields":
 				if a.Type == nil || a.Type.Name == "" || a.Type.Package == "" || len(a.Fields) == 0 {
 					return fmt.Errorf("missing argument type or fields")
 				}
@@ -430,17 +430,6 @@ func checkStructGuard(snap *structSnapshot, a Argument) (bool, string) {
 			}
 		}
 		return true, ""
-	case "emptyOrOverriddenBoolFields":
-		allowed := make(map[string]bool, len(a.Fields))
-		for _, f := range a.Fields {
-			allowed[f] = true
-		}
-		for fname := range snap.fields {
-			if !allowed[fname] {
-				return false, fmt.Sprintf("unsupported field %s", fname)
-			}
-		}
-		return true, ""
 	default:
 		return false, fmt.Sprintf("unsupported guard %s", a.Kind)
 	}
@@ -556,7 +545,7 @@ func evaluateCall(call *ast.CallExpr, info *types.Info, rules []Rule, env valueE
 					break
 				}
 				checks = append(checks, ArgumentCheck{Position: a.Position, Kind: a.Kind, Origin: origin, Passed: true})
-			case "emptyComposite", "emptyOrFalseBoolFields", "emptyOrOverriddenBoolFields":
+			case "emptyComposite", "emptyOrFalseBoolFields":
 				snap, origin, ok := evalStructExpr(arg, info, env)
 				if !ok {
 					good = false
@@ -568,9 +557,6 @@ func evaluateCall(call *ast.CallExpr, info *types.Info, rules []Rule, env valueE
 					good = false
 					lastFailureReason = reason
 					break
-				}
-				if a.Kind == "emptyOrOverriddenBoolFields" && len(snap.fields) > 0 {
-					origin = "sdk_overridden_bool"
 				}
 				checks = append(checks, ArgumentCheck{Position: a.Position, Kind: a.Kind, Type: a.Type, Origin: origin, Passed: true})
 			}

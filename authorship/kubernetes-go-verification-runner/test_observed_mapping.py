@@ -432,8 +432,11 @@ class ObservedMappingTests(unittest.TestCase):
             self.assertEqual(diag_lw['authoredRules'], ['pods-watch'])
             lw_doc = yaml.safe_load(lw1.read_text(encoding='utf-8'))
             watch_rule = next(r for r in lw_doc['rules'] if r['id'] == 'pods-watch')
-            self.assertEqual(watch_rule['match']['method']['arguments'][0]['kind'], 'emptyOrOverriddenBoolFields')
-            self.assertEqual(watch_rule['match']['method']['arguments'][0]['fields'], ['Watch'])
+            self.assertEqual(watch_rule['match']['method']['argumentCount'], 2)
+            self.assertNotIn('arguments', watch_rule['match']['method'])
+            list_rule = next(r for r in lw_doc['rules'] if r['id'] == 'pods-list')
+            self.assertEqual(list_rule['match']['method']['arguments'][0]['kind'], 'emptyOrFalseBoolFields')
+            self.assertEqual(list_rule['match']['method']['arguments'][0]['fields'], ['Watch'])
             self.assertEqual(watch_rule['condition']['writes'][2]['value']['verb'], 'watch')
 
     def test_compact_projection_rejects_unsafe_or_invalid_rules(self):

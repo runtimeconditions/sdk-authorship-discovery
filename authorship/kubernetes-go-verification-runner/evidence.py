@@ -710,14 +710,7 @@ AUTHORED_K8S_WATCH_RULES = {
                 'name': 'Watch',
                 'receiverSurface': 'pods-client',
                 'argumentCount': 2,
-                'arguments': [
-                    {
-                        'position': 1,
-                        'kind': 'emptyOrOverriddenBoolFields',
-                        'type': {'package': 'k8s.io/apimachinery/pkg/apis/meta/v1', 'name': 'ListOptions'},
-                        'fields': ['Watch'],
-                    }
-                ],
+                # Watch forces watch=true; option values do not change this resource-level verb.
             }
         },
         'condition': {
