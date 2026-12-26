@@ -149,14 +149,6 @@ rules:
         name: Watch
         receiverSurface: pods-client
         argumentCount: 2
-        arguments:
-          - position: 1
-            kind: emptyOrOverriddenBoolFields
-            type:
-              package: k8s.io/apimachinery/pkg/apis/meta/v1
-              name: ListOptions
-            fields:
-              - Watch
     condition:
       writes:
         - target: kind

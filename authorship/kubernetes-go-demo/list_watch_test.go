@@ -81,16 +81,14 @@ func TestListWatchStaticMatrix(t *testing.T) {
 			wantVerbs: []string{"watch"},
 		},
 		{
-			name:      "watch_unknown_struct_var_rejected",
-			src:       wrapWorkload(`var opts metav1.ListOptions; _, _ = clientset.CoreV1().Pods("team-a").Watch(ctx, opts)`),
-			wantVerbs: nil,
-			wantDiag:  true,
+			name:      "watch_runtime_options",
+			src:       wrapWorkload(`opts := ctx.Value("options").(metav1.ListOptions); _, _ = clientset.CoreV1().Pods("team-a").Watch(ctx, opts)`),
+			wantVerbs: []string{"watch"},
 		},
 		{
-			name:      "watch_nonempty_unsupported_field_rejected",
+			name:      "watch_with_selector",
 			src:       wrapWorkload(`_, _ = clientset.CoreV1().Pods("team-a").Watch(ctx, metav1.ListOptions{LabelSelector: "a=b"})`),
-			wantVerbs: nil,
-			wantDiag:  true,
+			wantVerbs: []string{"watch"},
 		},
 		{
 			name: "local_receiver_and_snapshot_copy_distinction",
@@ -105,12 +103,16 @@ func TestListWatchStaticMatrix(t *testing.T) {
 	_, _ = pods.Watch(ctx, optsCopy)
 	_, _ = pods.Watch(ctx, opts)
 `),
-			wantVerbs: []string{"list", "watch"},
-			wantDiag:  true,
+			wantVerbs: []string{"list", "watch", "watch"},
 		},
 		{
-			name:      "watch_address_escape_and_unknown_ns_no_fixture_fallback",
-			src:       wrapWorkload(`opts := metav1.ListOptions{}; p := &opts; _ = p; _, _ = clientset.CoreV1().Pods("team-a").Watch(ctx, opts); _, _ = clientset.CoreV1().Pods(dynStr).Watch(ctx, metav1.ListOptions{})`),
+			name:      "watch_options_address_escape",
+			src:       wrapWorkload(`opts := metav1.ListOptions{}; p := &opts; _ = p; _, _ = clientset.CoreV1().Pods("team-a").Watch(ctx, opts)`),
+			wantVerbs: []string{"watch"},
+		},
+		{
+			name:      "watch_unknown_ns_no_fixture_fallback",
+			src:       wrapWorkload(`_, _ = clientset.CoreV1().Pods(dynStr).Watch(ctx, metav1.ListOptions{})`),
 			wantVerbs: nil,
 			wantDiag:  true,
 		},
@@ -139,10 +141,21 @@ func UseLocal(ctx context.Context, lw *LocalWatcher) {
 			if !reflect.DeepEqual(gotVerbs, tc.wantVerbs) {
 				t.Fatalf("got verbs %v, want %v (diags=%+v)", gotVerbs, tc.wantVerbs, diags)
 			}
-			if tc.wantDiag && len(diags) == 0 {
-				t.Fatalf("expected diagnostic for %s", tc.name)
+			if (len(diags) > 0) != tc.wantDiag {
+				t.Fatalf("got diagnostics %+v, want diagnostic: %t", diags, tc.wantDiag)
 			}
 		})
+	}
+}
+
+func TestWatchInvalidOptionFieldRejectedByTypeLoader(t *testing.T) {
+	m, _, err := readMapping(discoveredListWatchMappingPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := wrapWorkload(`_, _ = clientset.CoreV1().Pods("team-a").Watch(ctx, metav1.ListOptions{NotAField: true})`)
+	if _, _, err := analyzeWithDiagnostics(workload(t, src), m); err == nil || !strings.Contains(err.Error(), "type loading failed") {
+		t.Fatalf("expected type loading failure, got %v", err)
 	}
 }
 
